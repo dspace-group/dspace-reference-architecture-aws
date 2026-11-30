@@ -13,6 +13,12 @@ infrastructure_name = "simphera-infra"
 #   multi_az: Deploy a standby instance in a second availability zone.
 #   secret_name: Name of the Secrets Manager secret holding the database credentials.
 #   cloudwatch_retention: (optional) Retention in days of the database CloudWatch logs; defaults to the global cloudwatch_retention.
+#   backup.enable: (optional) Back up the instance with AWS Backup; defaults to false.
+#   backup.retention_days: (optional) Retention in days of the AWS Backup recovery points; defaults to 35.
+#   backup.schedule: (optional) AWS Backup schedule as cron expression in UTC; defaults to daily at 03:00.
+#   backup.start_window_minutes: (optional) Minutes after the scheduled time within which the AWS Backup job must start; defaults to 60.
+#   backup.native_retention_days: (optional) Retention in days of the native RDS automated backups, 0 disables them; defaults to 1.
+#   backup.native_window: (optional) Daily UTC window for native RDS automated backups, e.g. 01:00-02:00; must not overlap with backup.schedule. Chosen by AWS if unset.
 database = {
   "db_instance_type": "db.t4g.large",
   "db_name": "simphera",
@@ -31,6 +37,11 @@ database = {
 #   buckets[].name: Name of the bucket.
 #   buckets[].versioning: Enable object versioning.
 #   buckets[].logging: Enable server access logging to the logging bucket.
+#   buckets[].noncurrent_version_expiration_days: (optional) Days after which noncurrent object versions expire; requires versioning. Defaults to buckets[].backup.retention_days if backup is enabled, otherwise versions are kept.
+#   buckets[].backup.enable: (optional) Back up the bucket with AWS Backup, requires versioning; defaults to false.
+#   buckets[].backup.retention_days: (optional) Retention in days of the AWS Backup recovery points; defaults to 35.
+#   buckets[].backup.schedule: (optional) AWS Backup schedule as cron expression in UTC; defaults to daily at 03:00.
+#   buckets[].backup.start_window_minutes: (optional) Minutes after the scheduled time within which the AWS Backup job must start; defaults to 60.
 #   opensearch.enable: Deploy an OpenSearch domain.
 #   opensearch.domain_name: Name of the OpenSearch domain.
 #   opensearch.engine_version: OpenSearch engine version, e.g. OpenSearch_2.17.
@@ -39,6 +50,10 @@ database = {
 #   opensearch.volume_size: EBS volume size in GiB per data node.
 #   opensearch.master_user_secret_name: Name of the Secrets Manager secret holding the master user credentials.
 #   k8s_namespace: Kubernetes namespace for the data management components.
+#   pvc_backup.enable: (optional) Back up the EBS volumes of PVCs using the storage class gp3-backup with AWS Backup; defaults to false.
+#   pvc_backup.retention_days: (optional) Retention in days of the AWS Backup recovery points; defaults to 35.
+#   pvc_backup.schedule: (optional) AWS Backup schedule as cron expression in UTC; defaults to daily at 03:00.
+#   pvc_backup.start_window_minutes: (optional) Minutes after the scheduled time within which the AWS Backup job must start; defaults to 60.
 data_management = {
   "buckets": [
     {
