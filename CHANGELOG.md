@@ -3,6 +3,7 @@
 - Add schedule to SIMPHERA backup-plan rule
 - Add optional S3 mounts for SIMPHERA pods
 - Add service account with S3 access for executoragentlinuxsubjob
+- Add S3 CORS rules option
 
 ## v0.13.6
 
