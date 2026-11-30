@@ -23,6 +23,8 @@ variable "database" {
     private_subnets_ids        = list(string)
     cloudwatch_retention       = number
     secret_name                = string
+    backup_retention_period    = number
+    backup_window              = optional(string)
   })
 }
 

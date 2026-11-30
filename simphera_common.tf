@@ -14,6 +14,8 @@ module "simphera_common" {
     cloudwatch_retention       = coalesce(var.database.cloudwatch_retention, var.cloudwatch_retention)
     secret_name                = var.database.secret_name
     private_subnets_ids        = local.private_subnets_ids
+    backup_retention_period    = var.database.backup.native_retention_days
+    backup_window              = var.database.backup.native_window
   }
   vpc_id                 = local.vpc_id
   vpc_cidr               = local.vpc_cidr

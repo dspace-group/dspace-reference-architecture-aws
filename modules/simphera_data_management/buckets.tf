@@ -21,6 +21,28 @@ resource "aws_s3_bucket_versioning" "data_management" {
   }
 }
 
+resource "aws_s3_bucket_lifecycle_configuration" "data_management" {
+  for_each = local.expiring_buckets
+  bucket   = aws_s3_bucket.data_management[each.key].id
+
+  rule {
+    id     = "${each.value.name}-noncurrent-version-retention"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration {
+      noncurrent_days = each.value.noncurrent_version_expiration_days
+    }
+    expiration {
+      expired_object_delete_marker = true
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.data_management]
+}
+
 resource "aws_iam_role_policy" "eks_node_s3_access" {
   for_each = var.node_role_names
   role     = each.value

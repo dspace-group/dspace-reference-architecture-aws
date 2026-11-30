@@ -4,10 +4,11 @@ variable "identifier" {
 
 variable "buckets" {
   type = list(object({
-    create     = bool
-    name       = string
-    versioning = bool
-    logging    = bool
+    create                             = bool
+    name                               = string
+    versioning                         = bool
+    logging                            = bool
+    noncurrent_version_expiration_days = optional(number)
   }))
 }
 
@@ -40,6 +41,14 @@ variable "aws_context" {
 
 variable "k8s_namespace" {
   type = string
+}
+
+variable "pvc_backup_tag" {
+  type = object({
+    key   = string
+    value = string
+  })
+  description = "Tag set on EBS volumes provisioned through the storage class gp3-backup; used by AWS Backup to select them."
 }
 
 variable "eks_oidc_provider_arn" {

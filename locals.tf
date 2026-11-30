@@ -34,6 +34,20 @@ locals {
     Statement = concat(local.s3_ssl_policy.Statement, local.s3_logging_policy.Statement)
   }
 
+  # Backup
+  pvc_backup_tag = { key = "simphera-backup", value = "${var.infrastructure_name}-pvc" }
+  data_management_buckets = [
+    for b in var.data_management.buckets : merge(b, {
+      noncurrent_version_expiration_days = b.noncurrent_version_expiration_days != null ? b.noncurrent_version_expiration_days : (b.backup.enable ? b.backup.retention_days : null)
+    })
+  ]
+  backup_rds_enabled = var.database.backup.enable && length(module.simphera_common) > 0
+  backup_buckets     = var.data_management.enable ? { for b in var.data_management.buckets : b.name => b.backup if b.create && b.backup.enable } : {}
+  backup_pvc_enabled = var.data_management.enable && var.data_management.pvc_backup.enable
+  backup_enabled     = local.backup_rds_enabled || length(local.backup_buckets) > 0 || local.backup_pvc_enabled
+  backup_name        = "${var.infrastructure_name}-backup"
+  backup_partition   = local.aws_context.partition
+
   # License server
   license_server_identifier  = "${var.infrastructure_name}-license-server"
   license_server_bucket_name = "${local.license_server_identifier}-bucket"

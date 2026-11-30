@@ -3,19 +3,10 @@ output "account_id" {
   value       = data.aws_caller_identity.current.account_id
 }
 
-# output "backup_vaults" {
-#   description = "Backups vaults managed by terraform."
-#   value = {
-#     simphera = {
-#       for name, instance in module.simphera_instance :
-#       name => flatten(instance.backup_vaults)
-#     }
-#     ivs = {
-#       for name, instance in module.ivs_instance :
-#       name => flatten(instance.backup_vaults)
-#     }
-#   }
-# }
+output "backup_vault" {
+  description = "Name of the AWS Backup vault managed by terraform, null if no backup is enabled."
+  value       = one(aws_backup_vault.backup[*].name)
+}
 
 output "database_identifiers" {
   description = "Identifiers of the databases from all instances."
@@ -38,11 +29,11 @@ output "eks_cluster_id" {
 }
 
 output "opensearch_domain_endpoint" {
-  description = "List of OpenSearch Domains endpoints of IVS instances"
+  description = "OpenSearch Domain endpoint of data management"
   value       = module.data_management[*].opensearch_domain_endpoint
 }
 
-# output "ivs_buckets_service_accounts" {
-#   description = "List of K8s service account names with access to the IVS buckets"
-#   value       = [for name, instance in module.ivs_instance : instance.ivs_buckets_service_account]
-# }
+output "data_management_buckets_service_account" {
+  description = "K8s service account name with access to the data management buckets"
+  value       = module.data_management[*].data_management_buckets_service_account
+}

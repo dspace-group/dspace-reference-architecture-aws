@@ -20,6 +20,8 @@ resource "aws_db_instance" "database" {
   final_snapshot_identifier           = "${local.database_identifier}-final-snapshot"
   iam_database_authentication_enabled = true # [RDS.10] IAM authentication should be configured for RDS instances
   copy_tags_to_snapshot               = true
+  backup_retention_period             = var.database.backup_retention_period
+  backup_window                       = var.database.backup_window
   storage_encrypted                   = true # [RDS.3] RDS DB instances should have encryption at rest enabled
   db_subnet_group_name                = aws_db_subnet_group.database.name
   vpc_security_group_ids              = [aws_security_group.database.id]
