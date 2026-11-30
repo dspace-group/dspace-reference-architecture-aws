@@ -173,7 +173,7 @@ variable "enable_minio" {
 
 variable "simphera_url" {
   default     = null
-  description = "Simphera URL variable for deafualt Simphera CORS S3 bucket configuration."
+  description = "Simphera URL variable for default Simphera CORS S3 bucket configuration."
   type        = string
 
   validation {
