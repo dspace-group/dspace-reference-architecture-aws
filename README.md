@@ -281,13 +281,6 @@ Configure one or more CORS rules for a Simphera S3 bucket with the `s3_cors_rule
 ```hcl
 s3_cors_rules = [
   {
-    id              = "simphera-access"
-    allowed_methods = ["GET", "HEAD"]
-    allowed_origins = ["https://simphera.example.com"]
-    allowed_headers = ["Authorization"]
-    expose_headers  = ["Access-Control-Allow-Origin"]
-  },
-  {
     id              = "simphera-local-access"
     allowed_methods = ["GET", "HEAD"]
     allowed_origins = ["http://localhost:3000"]
