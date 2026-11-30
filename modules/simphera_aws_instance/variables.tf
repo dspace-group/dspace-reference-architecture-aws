@@ -188,7 +188,7 @@ variable "simphera_url" {
 variable "s3_cors_rules" {
   description = "Additional CORS rules for the Simphera S3 bucket."
   type = list(object({
-    id              = optional(string)
+    id              = string
     allowed_methods = list(string)
     allowed_origins = list(string)
     allowed_headers = optional(list(string), [])
