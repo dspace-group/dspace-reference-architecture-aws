@@ -317,7 +317,7 @@ variable "simpheraInstances" {
     enable_minio                 = bool
     enable_s3_mount              = optional(bool, false)
     s3_cors_rules = optional(list(object({
-      id              = optional(string)
+      id              = string
       allowed_methods = list(string)
       allowed_origins = list(string)
       allowed_headers = optional(list(string), [])
