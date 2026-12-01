@@ -23,6 +23,8 @@
 
 .helm/
 
+*.drawio.bkp
+
 wildcard.crt
 wildcard.key
 
