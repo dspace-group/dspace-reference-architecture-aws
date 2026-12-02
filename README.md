@@ -1,3 +1,659 @@
+# dSPACE Cloud Products Reference Architecture for AWS
+
+dSPACE offers a variety of cloud-deployable products. These products require the same basic infrastructure resources, such as VPC, Kubernetes, and S3 buckets. Additionally, for various products, specific cloud infrastructure resources may be required. This repository is used for deployment of such products to the AWS cloud provider via Terraform.
+
+SIMPHERA is the umbrella product of the dSPACE cloud offering. Data management is a part of SIMPHERA and is deployed by this reference architecture together with the shared infrastructure.
+
+Helm charts needed for deployment of dSPACE products are not contained in this repository.
+
+You can use the reference architecture as a starting point for your installation of dSPACE Cloud Products to AWS. You can use the reference architecture as it is and only have to configure few individual values. If you have special requirements feel free to adapt the architecture to your needs. For example, the reference architecture does not contain any kind of VPN connection to a private, on-premise network because this is highly user specific. But the reference architecture is configured in such a way that the ingress points are available in the public internet.
+
+Each deployment of this Terraform configuration creates one infrastructure, identified by the variable `infrastructure_name`. If you need several environments, e.g. one for _production_ and one for _testing_, deploy the configuration once per environment with a separate Terraform state and a separate `infrastructure_name`.
+
+## Architecture
+
+The following figure shows the main resources of the architecture:
+![Cloud Products Reference Architecture for AWS](AWSReferenceArchitecture.svg)
+
+The following figure shows the main resources used for the SIMPHERA product:
+![SIMPHERA Reference Architecture for AWS](AWSSimpheraReferenceArchitecture.svg)
+
+The following figure shows the main resources used for Data management:
+![Data management Reference Architecture for AWS](AWSDataManagementReferenceArchitecture.svg)
+
+The main building block of the dSPACE Cloud Products reference architecture for AWS is the Amazon EKS cluster.
+The cluster contains managed node groups, which are configured in the variable `eks`. The default configuration contains the following groups:
+
+| Node Group Description | Taints | Labels |
+| ---------------------- | ------ | ------ |
+| group reserved for SIMPHERA and Data management services and other auxiliary third-party services like Keycloak, nginx, etc. (`default`) |  | <ul><li>`kubernetes.io/os: linux`</li><li>`product: data_management`</li></ul> |
+| group for the executors that perform the testing of the system under test or for jobs scheduled by Data management (`execnodes`) | <ul><li>`purpose: execution; effect: NoSchedule`</li></ul> | <ul><li>`kubernetes.io/os: linux`</li><li>`purpose: execution`</li><li>`product: data_management`</li></ul> |
+| group used for the execution of tests, simulations or Data management jobs that require GPU (`gpuexecnodes`). It is only created if `eks.enable_gpu_node_groups` is `true`. A separate group can be defined for each required NVIDIA driver version. | <ul><li>`purpose: gpu; effect: NoSchedule`</li><li>`nvidia.com/gpu; effect: NoSchedule`</li></ul> | <ul><li>`kubernetes.io/os: linux`</li><li>`purpose: gpu`</li><li>`product: data_management`</li><li>`gpu-driver: '__DRIVER_VERSION__'`</li></ul> |
+
+The data for SIMPHERA projects and the user data of Keycloak are stored in an Amazon RDS PostgreSQL instance, configured in the variable `database`.
+If your Data management installation has the Similarity Search feature enabled, embedding tags can be stored in an Amazon OpenSearch Service domain (`data_management.opensearch`).
+Executors and Data management jobs need licenses to execute tests, simulations and the imports/processing/tagging of recordings.
+They obtain the licenses from a license server.
+The license server is deployed on an EC2 instance (`license_server`).
+For the initial setup of the license server, several files need to be exchanged between an administration PC and the license server.
+These files are exchanged via a non-public S3 bucket that can be read and written from the administration PC and the license server.
+Data management recordings, test results and some static web files are stored in non-public Amazon S3 buckets, configured in the list `data_management.buckets`.
+Access logs of the S3 buckets are written to a separate logging bucket.
+Optionally, the resources can be backed up with AWS Backup, see [Backup and Restore S3](#backup-and-restore-s3) and [Backup and Restore (Data management)](#backup-and-restore-data-management).
+
+## Billable Resources and Services
+
+Charges may apply for the following AWS resources and services:
+
+| Service | Description | Product | Mandatory? |
+| ------- | ----------- | ------- | ---------- |
+| Amazon Elastic Kubernetes Service | A Kubernetes cluster required to run dSPACE Cloud Products. | SIMPHERA / Data management | Yes |
+| Amazon Virtual Private Cloud | Virtual network for dSPACE Cloud Products. If Terraform creates the VPC, its flow logs are written to CloudWatch. | SIMPHERA / Data management | Yes |
+| Elastic Load Balancing | A network load balancer used to access deployed services, created by the ingress controller. | SIMPHERA / Data management | Yes |
+| Amazon EC2 Auto Scaling | Automatically scales compute nodes if the capacity is exhausted. | SIMPHERA / Data management | Yes |
+| Amazon Relational Database | Project and authorization data is stored in an Amazon RDS for PostgreSQL instance. | SIMPHERA | Yes |
+| Amazon Simple Storage Service | Binary artifacts, recordings and static data are stored in S3 buckets. A separate bucket stores the access logs. | SIMPHERA / Data management | Yes |
+| AWS Key Management Service (AWS KMS) | Encryption for Kubernetes secrets, CloudWatch log groups, S3 access logs and the backup vault is enabled by default. | SIMPHERA / Data management | Yes |
+| Amazon Elastic Compute Cloud | Optionally, you can deploy a dSPACE license server on an EC2 instance. Alternatively, you can deploy the server on external infrastructure. For additional information, please contact our support team. | SIMPHERA / Data management | |
+| Amazon Elastic Block Store | Block storage volumes used for EC2 volumes or as persistent volumes in the Kubernetes cluster. | SIMPHERA / Data management | Yes |
+| Amazon OpenSearch Service | Database service for storing embedding tags, used by the Data management embedding service and the Similarity Search feature. | Data management | |
+| AWS Secrets Manager | Stores the credentials of the PostgreSQL database and the OpenSearch master user. | SIMPHERA / Data management | Yes |
+| AWS Backup | Backs up the RDS instance, S3 buckets and persistent volumes. | SIMPHERA / Data management | |
+| Amazon CloudWatch | Metrics and container logs to CloudWatch. It is recommended to deploy the dSPACE monitoring stack in Kubernetes. | SIMPHERA / Data management | |
+| AWS Systems Manager | Patch Manager for the operating system patching of the license server and the EKS nodes. | SIMPHERA / Data management | |
+
+### AWS Regions Supported
+
+dSPACE Cloud Products rely on a set of core AWS services that are included in all AWS Region launches. For GPU-based workloads and other node configurations, users must verify the availability of the required EC2 instance types in the selected region.
+
+## Usage Instructions
+
+To create the AWS resources that are required for operating the dSPACE Cloud Products from your local administration PC, you need to accomplish the following tasks:
+
+1. install Terraform on your local administration PC
+2. register an AWS account where the resources needed for dSPACE Cloud Products are created
+3. create an IAM user with least privileges required to create the resources for dSPACE Cloud Products
+
+   - to deploy all products use [deploy_all_policy.json](./templates/least_permissions/deploy_all_policy.json)
+   - for SIMPHERA deployment use [deploy_simphera_policy.json](./templates/least_permissions/deploy_simphera_policy.json)
+   - for Data management deployment use [deploy_ivs_policy.json](./templates/least_permissions/deploy_ivs_policy.json)
+
+4. create security credentials for that IAM user
+5. request service quota increase for gpu instances if needed
+6. create non-public S3 bucket for Terraform state
+7. create IAM policy that gives the IAM user access to the S3 bucket
+8. clone this repository onto your local administration PC
+9. create Secrets manager secrets
+10. adjust Terraform variables to match your usage
+11. apply Terraform configuration
+12. connect to the Kubernetes cluster
+
+### Install Terraform
+
+This reference architecture is provided as a [Terraform](https://terraform.io/) configuration. Terraform is an open-source command line tool to automatically create and manage cloud resources. A Terraform configuration consists of various `.tf` text files. These files contain the specifications of the resources to be created in the cloud infrastructure. That is the reason why this approach is called _infrastructure-as-code_. The main advantage of this approach is _reproducibility_ because the configuration can be maintained in a source control system such as Git.
+
+Terraform uses _variables_ to make the specification configurable. The concrete values for these variables are specified in `.tfvars` files. So it is the task of the administrator to fill the `.tfvars` files with the correct values. This is explained in more detail in a later chapter.
+
+Terraform has the concept of a _state_. On the one hand side there are the resource specifications in the `.tf` files. On the other hand there are the resources in the cloud infrastructure that are created based on these files. Terraform needs to store _mapping information_ which element of the specification belongs to which resource in the cloud infrastructure. This mapping is called the _state_. In general you could store the state on your local hard drive. But that is not a good idea because in that case nobody else could change some settings and apply these changes. Therefore the state itself should be stored in the cloud.
+
+### Request service quota for gpu computing instances
+
+If you want to run [AURELION](https://www.dspace.com/en/pub/home/products/sw/experimentandvisualization/aurelion_sensor-realistic_sim.cfm) with your SIMPHERA solution or any other workload that requires gpus such as annotation tasks in Data management, you need to add gpu instances to your cluster.
+
+In case you want to add a gpu node pool to your AWS infrastructure, you might have to increase the [quota](https://docs.aws.amazon.com/servicequotas/latest/userguide/intro.html) for the gpu instance type you have selected. Per default, the Cloud Products Reference Architecture for AWS uses g5.2xlarge instances. The quota [_Running On-Demand G and VT instances_](https://console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-DB2E81BA) sets the maximum number of vCPUs assigned to the Running On-Demand G and VT instances for a specific AWS region. Every g5.2xlarge instance has 8 vCPUs, which is why the quota has to be at least 8 for the AWS region where you want to deploy the instances.
+
+### Create Security Credentials <a name="awsprofile"></a>
+
+You can create [security credentials](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html#Using_CreateAccessKey) for that IAM user with the AWS console.
+Terraform uses these security credentials to create AWS resources on your behalf.
+
+On your administration PC you need to install the [Terraform](https://terraform.io/) command and the [AWS CLI](https://aws.amazon.com/cli/).
+To [configure your aws account](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-quickstart.html) run the following command:
+
+```bash
+aws configure --profile <profile-name>
+
+AWS Access Key ID [None]: *********
+AWS Secret Access Key [None]: *******
+Default region name [None]: eu-central-1
+Default output format [None]: json
+```
+
+If you have been provided with session token, you can add it via following command:
+
+```bash
+aws configure set aws_session_token "<your_session_token>" --profile <profile-name>
+```
+
+Access credentials are typically stored in `~/.aws/credentials` and configurations in `~/.aws/config`.
+There are [various ways](https://registry.terraform.io/providers/hashicorp/aws/latest/docs#authentication-and-configuration) on how to authenticate, to run Terraform.
+This depends on your specific setup.
+The AWS provider of this configuration does not select a profile or region itself, so select them with environment variables, e.g. `AWS_PROFILE` and `AWS_REGION`:
+
+```powershell
+$env:AWS_PROFILE = "<profile-name>"
+$env:AWS_REGION = "eu-central-1"
+```
+
+Verify connectivity and your access credentials by executing following command:
+
+```bash
+aws sts get-caller-identity
+
+{
+    "UserId": "REWAYDCFMNYCPKCWRZEHT:JohnDoe@dspace.com",
+    "Account": "592245445799",
+    "Arn": "arn:aws:sts::592245445799:assumed-role/AWSReservedSSO_AdministratorAccess_vmcbaym7ueknr9on/JohnDoe@dspace.com"
+}
+```
+
+### Create State Bucket
+
+As mentioned before, Terraform stores the state of the resources it creates within an S3 bucket.
+The bucket name needs to be globally unique.
+
+After you have created the bucket, you need to link it with Terraform:
+To do so, please make a copy of the file `state_backend.tf.example`, name it `state_backend.tf` and open the file in a text editor. With this backend configuration, Terraform stores the state as a given `key` in the given S3 `bucket` you have created before.
+
+```hcl
+terraform {
+  backend "s3" {
+    #The name of the bucket to be used to store the terraform state. You need to create this container manually.
+    bucket = "terraform-state"
+
+    #The name of the file to be used inside the container to be used for this terraform state.
+    key = "simphera.tfstate"
+
+    #The region of the bucket.
+    region = "eu-central-1"
+
+    #AWS profile to use
+    profile = "<profile-name>"
+  }
+}
+```
+
+Important: It is highly recommended to [enable server-side encryption of the state file](https://www.terraform.io/language/settings/backends/s3). Encryption is not enabled per default.
+
+### Create IAM Policy for State Bucket
+
+Create the following [IAM policy for accessing the Terraform state bucket](https://www.terraform.io/language/settings/backends/s3#s3-bucket-permissions) and assign it to the IAM user:
+
+```json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {
+                "AWS": "<your_account_arn>"
+            },
+            "Action": "s3:ListBucket",
+            "Resource": "arn:aws:s3:::terraform-state"
+        },
+        {
+            "Effect": "Allow",
+            "Principal": {
+                "AWS": "<your_account_arn>"
+            },
+            "Action": [
+                "s3:GetObject",
+                "s3:PutObject"
+            ],
+            "Resource": "arn:aws:s3:::terraform-state/<storage_key_state_backend>"
+        }
+    ]
+}
+```
+
+Your account ARN (Amazon Resource Number) is in the output of `aws sts get-caller-identity` command.
+
+### Create Secrets Manager Secrets
+
+You have to provide the name of the certain secrets in your Terraform variables.
+To create required secrets, follow these instructions.
+
+#### PostgreSQL (SIMPHERA)
+
+Username and password for the PostgreSQL database are stored in AWS Secrets Manager.
+Before you let Terraform create AWS resources, you need to manually create a Secrets Manager secret that stores the password.
+It is recommended to create individual secrets per deployment (e.g. production and staging).
+To create the secret, open the Secrets Manager console and click the button `Store a new secret`.
+As secret type choose `Other type of secret`.
+The password must contain from 8 to 128 characters and must not contain any of the following: / (slash), '(single quote), "(double quote) and @ (at sign).
+Open the Plaintext tab and paste the following JSON object and enter your password:
+
+```json
+{
+  "postgresql_password": "<your password>"
+}
+```
+
+Alternatively, you can create the secret with the following Powershell script:
+
+```powershell
+$region = "<your region>"
+$postgresqlCredentials = @"
+{
+    "postgresql_password" : "<your password>"
+}
+"@ | ConvertFrom-Json | ConvertTo-Json -Compress
+$postgresqlCredentials = $postgresqlCredentials -replace '([\\]*)"', '$1$1\"'
+aws secretsmanager create-secret --name <secret name> --secret-string $postgresqlCredentials --region $region
+```
+
+On the next page you can define a name for the secret.
+Automatic credentials rotation is currently not supported by SIMPHERA or Data management.
+
+#### OpenSearch (Data management)
+
+Master username and master password for the OpenSearch domain are stored in AWS Secrets Manager.
+Before you let Terraform create AWS resources, you need to manually create a Secrets Manager secret that stores the username and password.
+It is recommended to create individual secrets per deployment (e.g. production and staging).
+To create the secret, open the Secrets Manager console and click the button `Store a new secret`.
+As secret type choose `Other type of secret`.
+The password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character.
+Open the Plaintext tab and paste the following JSON object and enter your username and password:
+
+```json
+{
+  "master_user": "your_username",
+  "master_password": "your_password"
+}
+```
+
+### Adjust Terraform Variables
+
+For your configuration, please rename the template file `terraform.tfvars.example` to `terraform.tfvars` and open it in a text editor.
+This file contains all variables that are configurable including documentation of the variables. Please adapt the values before you deploy the resources.
+
+For example, adapt the name of the secret used for PostgreSQL, related to the SIMPHERA product:
+
+```diff
+database = {
+-  "secret_name": "simphera-db-secret"
++  "secret_name": "<secret name>"
+}
+```
+
+and the name of the secret used for OpenSearch, related to Data management:
+
+```diff
+data_management = {
+  "opensearch": {
+    "enable": true,
+-    "master_user_secret_name": "opensearch-master-user"
++    "master_user_secret_name": "<secret name>"
+  }
+}
+```
+
+#### Set Data management S3 buckets
+
+The S3 buckets of Data management are defined by the list `data_management.buckets`. Each entry has the following keys:
+
+- `create`: Creates the bucket.
+- `name`: Name of the bucket. It has to be globally unique.
+- `versioning`: Enables object versioning. This is required for the backup of the bucket.
+- `logging`: Enables server access logging to the logging bucket.
+- `noncurrent_version_expiration_days`: (optional) Number of days after which noncurrent object versions expire. It requires `versioning`.
+- `backup`: (optional) Backup configuration of the bucket, see [Backup and Restore S3](#backup-and-restore-s3).
+
+```hcl
+data_management = {
+  buckets = [
+    {
+      create     = true
+      name       = "my-data-storage"
+      versioning = true
+      logging    = true
+      noncurrent_version_expiration_days = 30
+    }
+  ]
+}
+```
+
+### Setting Up Service-Linked Role for First-Time OpenSearch Domain Creation in an AWS Account
+
+Amazon OpenSearch requires a service-linked role named `AWSServiceRoleForAmazonOpenSearchService` to access resources within your VPC. If you're creating an Amazon OpenSearch domain for the first time in a new AWS account, this role may not yet exist. Before proceeding, check whether this role already exists in your account. If it doesn't, you can manually create it via the AWS Console:
+
+1. Navigate to IAM in the AWS Console.
+2. Click Create Role.
+3. Select **AWS service** as the trusted entity type.
+4. Choose **Amazon OpenSearch Service** from the list.
+5. Proceed with the default settings and create the role.
+
+You can also create the role via the AWS CLI:
+
+```sh
+aws iam create-service-linked-role  --aws-service-name opensearchservice.amazonaws.com --profile <profile_name>
+```
+
+### Apply Terraform Configuration
+
+Before you can deploy the resources to AWS you have to initialize Terraform:
+
+```sh
+terraform init
+```
+
+Afterwards you can deploy the resources:
+
+```sh
+terraform apply
+```
+
+Terraform automatically loads the variables from your `terraform.tfvars` variable definition file.
+Installation times may vary, but it is expected to take up to 30 min to complete the deployment.
+The EKS add-ons depend on the managed node group(s), so the add-on deployment starts after the worker nodes are available.
+Default timeout for node/addon deployment is 20 minutes, so please be patient.
+It is recommended to use AWS `admin` account, or ask your AWS administrator to assign necessary IAM roles and permissions to your user.
+
+If the required service-linked role `AWSServiceRoleForAmazonOpenSearchService` is not manually created beforehand, setting up an Amazon OpenSearch domain for the first time in a new AWS account using Terraform may result in the following error:
+
+>**<span style="color:red">Error:</span>** creating OpenSearch Domain: ValidationException: Before you can proceed, you must enable a service-linked role to give Amazon OpenSearch Service permissions to access your VPC.
+
+This issue arises because, in a new AWS account, the required service-linked role may not be created in time during the initial Terraform run, causing the domain provisioning to fail.
+
+Simply run `terraform apply` again. On the second attempt, the required service-linked role will already be in place, and the OpenSearch domain should be provisioned successfully.
+
+### Destroy Infrastructure
+
+Resources that contain data, i.e. the database, S3 storage, and the recovery points in the backup vault are protected against unintentional deletion.
+> [!WARNING]
+> **If you continue with the procedure described in this section, your data will be irretrievably deleted**.
+
+The script [pre_destroy.ps1](./scripts/pre_destroy.ps1) deletes the resources that contain data or that Terraform cannot delete on its own. `terraform destroy` can take a while and data can be written to these resources again in the meantime, e.g. S3 objects or recovery points in the backup vault. Therefore the script deletes the resources itself instead of only preparing them for deletion. It reads the deployed resources from the Terraform state and
+
+1. scales down the Kubernetes workloads and deletes load balancer services, ingresses and persistent volume claims,
+2. deletes the RDS DB instance, including a final snapshot if `database.enable_deletion_protection` is set,
+3. terminates the license server,
+4. deletes all S3 buckets including their objects, object versions and delete markers,
+5. deletes the AWS Backup vault including all recovery points.
+
+Without the parameter `-Execute` the script only prints what it would do:
+
+```powershell
+./scripts/pre_destroy.ps1 -Profile <profile_name>
+./scripts/pre_destroy.ps1 -Profile <profile_name> -Execute
+```
+
+After the script has run with `-Execute`, delete the remaining infrastructure resources via Terraform. The resources deleted by the script are removed from the Terraform state when `terraform destroy` refreshes it:
+
+```sh
+terraform destroy
+```
+
+### Connect to Kubernetes Cluster
+
+This deployment contains a managed Kubernetes cluster (EKS).
+In order to use command line tools such as `kubectl` or `helm` you need a _kubeconfig_ configuration file.
+You can update your _kubeconfig_ using the [aws cli update-kubeconfig command](https://awscli.amazonaws.com/v2/documentation/api/latest/reference/eks/update-kubeconfig.html):
+
+```bash
+aws eks --region <region> update-kubeconfig --name <cluster_name> --kubeconfig <filename>
+```
+
+The cluster name is available in the Terraform output `eks_cluster_id`.
+
+## Backup and Restore S3
+
+The backup of the S3 buckets is performed by AWS Backup. It is enabled per bucket and requires versioning of the bucket, which is a requirement for point-in-time recovery:
+
+```hcl
+data_management = {
+  buckets = [
+    {
+      create     = true
+      name       = "my-data-storage"
+      versioning = true
+      logging    = true
+      backup = {
+        enable               = true
+        retention_days       = 35
+        schedule             = "cron(0 3 * * ? *)"
+        start_window_minutes = 60
+      }
+    }
+  ]
+}
+```
+
+- `retention_days`: Retention in days of the recovery points. Defaults to 35.
+- `schedule`: Schedule as cron expression in UTC. Defaults to daily at 03:00.
+- `start_window_minutes`: Minutes after the scheduled time within which the backup job must start. Defaults to 60.
+
+The recovery points are stored in the backup vault `<infrastructure_name>-backup`, see the Terraform output `backup_vault`. The names of all buckets managed by Terraform are available in the output `managed_buckets`.
+
+To restore the S3 buckets to an older version you need to create an IAM role that has proper permissions:
+
+```powershell
+$rolename = "restore-role"
+$trustrelation = @"
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Action": ["sts:AssumeRole"],
+      "Effect": "allow",
+      "Principal": {
+        "Service": ["backup.amazonaws.com"]
+      }
+    }
+  ]
+}
+"@
+echo $trustrelation > trust.json
+aws iam create-role --role-name $rolename --assume-role-policy-document file://trust.json --description "Role to restore"
+aws iam attach-role-policy --role-name $rolename --policy-arn="arn:aws:iam::aws:policy/AWSBackupServiceRolePolicyForS3Restore"
+aws iam attach-role-policy --role-name $rolename --policy-arn="arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores"
+$rolearn=aws iam get-role --role-name $rolename --query 'Role.Arn'
+```
+
+Restoring an S3 bucket can be done via Powershell as described in the remainder:
+You can restore the S3 data in-place, into another existing bucket, or into a new bucket.
+
+```powershell
+$uuid = New-Guid
+$metadata = @"
+{
+  "DestinationBucketName": "DESTINATION_BUCKET_NAME",
+  "NewBucket": "true",
+  "RestoreTime": "2022-06-20T23:45:00.000Z",
+  "Encrypted": "false",
+  "CreationToken": "$uuid"
+}
+"@
+$metadata = $metadata -replace '([\\]*)"', '$1$1\"'
+aws backup start-restore-job `
+--recovery-point-arn "arn:aws:backup:eu-central-1:012345678901:recovery-point:continuous:simphera-infra-backup-0f51c39b" `
+--iam-role-arn $rolearn `
+--metadata $metadata
+```
+
+Alternatively, you can [restore the S3 data via the AWS console](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-s3.html).
+
+## Backup and Restore (Data management)
+
+Backups are configured per component. All backups are stored in the same AWS Backup vault `<infrastructure_name>-backup`, which is created as soon as at least one backup is enabled:
+
+| Component | Variable | Restore |
+| --------- | -------- | ------- |
+| RDS PostgreSQL database | `database.backup` | [Restore RDS database](#restore-rds-database) |
+| S3 buckets | `data_management.buckets[].backup` | [Backup and Restore S3](#backup-and-restore-s3) |
+| EBS volumes of persistent volumes, e.g. MongoDB | `data_management.pvc_backup` | [Restore MongoDB EBS volume](#restore-mongodb-ebs-volume) |
+| OpenSearch indices | automated snapshots of the Amazon OpenSearch Service | [Restore AWS OpenSearch Service indices](#restore-aws-opensearch-service-indices) |
+
+All AWS Backup configurations support the keys `retention_days` (default 35), `schedule` (cron expression in UTC, default daily at 03:00) and `start_window_minutes` (default 60).
+
+To enable the backup of the persistent volumes, set `data_management.pvc_backup.enable` in your `.tfvars` file:
+
+```hcl
+data_management = {
+  pvc_backup = {
+    enable = true
+  }
+}
+```
+
+Terraform creates the storage class `gp3-backup` in the cluster. The EBS volumes of persistent volume claims that use this storage class are tagged with `simphera-backup=<infrastructure_name>-pvc` and are backed up by AWS Backup. Configure the Data management components, e.g. MongoDB, to use the storage class `gp3-backup` for their persistent volume claims.
+
+### Restore RDS database
+
+Besides the AWS Backup recovery points, `database.backup.native_retention_days` and `database.backup.native_window` configure the native RDS automated backups, which allow a point-in-time recovery. Restore the database either from a recovery point of the backup vault or from an automated backup with the [AWS console](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_RestoreFromSnapshot.html). Restoring creates a new database instance, so you need to adapt the endpoint used by your applications.
+
+### Restore MongoDB EBS volume
+
+To restore the MongoDB EBS volume, you can use the [restore_mongodb.ps1](scripts/restore_mongodb.ps1) script.
+First find an EBS snapshot ARN in the backup vault (terraform output `backup_vault`) in the AWS console.
+
+Then run the script in a PowerShell console, for example:
+
+```powershell
+./restore_mongodb.ps1 -clusterid "simphera-infra" -snapshot_arn "arn:aws:ec2:eu-central-1::snapshot/snap-0123456789a" -rolearn "arn:aws:iam::012345678901:role/restorerole" -profile "profile-1" -region "eu-central-1" -kubeconfig "C:\Users\user1\.kube\clusterid\config" -ivs_release_name "<release_name>" -namespace "<k8s_namespace>"
+```
+
+The parameter `-clusterid` is the output `eks_cluster_id`, `-namespace` is the value of `data_management.k8s_namespace` and `-ivs_release_name` is the name of the Helm release of Data management.
+
+### Restore data/raw-data s3 bucket
+
+For restoring backup of data or raw-data S3 buckets refer to [Backup and Restore S3](#backup-and-restore-s3) and to the [SIMPHERA Administration manual](https://www.dspace.com/en/pub/home/support/kb/supkbspecial/simphdocs/simphadmin.cfm), section `Protecting MinIO Data Using AWS S3` subsection `Restoring data`.
+
+### Restore AWS OpenSearch Service indices
+
+Connect to one of the EKS node shell.
+Get list of all available snapshots you want to restore:
+
+```
+curl -XGET -u 'USERNAME:PASSWORD' 'https://OPENSEARCH_DOMAIN/_cat/snapshots/cs-automated-enc?v'
+```
+
+Run command to close index you wish to restore:
+
+```
+curl -XPOST -u 'USERNAME:PASSWORD' 'https://OPENSEARCH_DOMAIN/INDEX_NAME/_close'
+```
+
+Run command to restore certain index:
+
+```
+curl -XPOST -u 'USERNAME:PASSWORD' 'https://OPENSEARCH_DOMAIN/_snapshot/cs-automated-enc/SNAPSHOT_ID/_restore?wait_for_completion' -H 'Content-Type: application/json' -d'
+{
+  "indices": "INDEX_NAME"
+}
+'
+```
+
+Run command to open index you restored:
+
+```
+curl -XPOST -u 'USERNAME:PASSWORD' 'https://OPENSEARCH_DOMAIN/INDEX_NAME/_open'
+```
+
+The OpenSearch domain endpoint is available in the output `opensearch_domain_endpoint`.
+
+## Encryption
+
+Encryption is enabled at all AWS resources that are created by Terraform. If `aws_managed_kms` is `true`, AWS managed KMS keys are used instead of the customer managed KMS keys.
+
+- EKS/secrets
+  - encrypted using Customer managed KMS key created at [kms.tf](./modules/eks/kms.tf)
+- PostgreSQL database
+  - RDS DB instance storage is encrypted at rest
+- S3 buckets
+  - the logging bucket is encrypted by Server-side encryption with AWS Key Management Service keys (SSE-KMS), the Customer managed KMS key is created at [logging.tf](./logging.tf)
+  - the Data management buckets use the S3 default encryption
+- OpenSearch
+  - encrypted at rest and node-to-node encryption, HTTPS with TLS 1.2 or higher is enforced
+- EBS volumes attached to EC2 instances
+  - encrypted using AWS managed KMS key of alias `aws/ebs`
+- CloudWatch logs
+  - encrypted using Customer managed KMS key created at [logging.tf](./logging.tf)
+- Backup Vault
+  - encrypted using Customer managed KMS key created at [backup.tf](./backup.tf)
+
+## Monitoring and Observability
+
+This reference architecture can provision AWS CloudWatch observability for the EKS cluster so you can monitor infrastructure health and performance through Container Insights dashboards, and it also provides custom SIMPHERA-specific CloudWatch dashboards for application-level monitoring.
+
+### Enable CloudWatch Observability
+
+CloudWatch observability is controlled by variable `cloudwatch_observability_config` in [variables.tf](./variables.tf). Configure it in your `.tfvars` file:
+
+```hcl
+cloudwatch_observability_config = {
+  enable           = true
+  retention_period = 30
+}
+```
+
+Configuration keys:
+
+- `enable`: Enables or disables deployment of the `amazon-cloudwatch-observability` EKS add-on and Container Insights Dashboards.
+- `retention_period`: Retention in days for CloudWatch Container Insights log groups created for the cluster.
+
+### AWS Container Insights Infrastructure Monitoring
+
+CloudWatch Container Insights can be used to collect, aggregate, and summarize metrics and logs for containerized applications and microservices.
+
+When CloudWatch observability is enabled, Container Insights also exposes native EKS infrastructure monitoring dashboards in the CloudWatch console.
+
+The infrastructure monitoring performance views include the following items:
+
+| View | Widgets shown |
+| ---- | ------------------------- |
+| **Cluster** | <ul><li><strong>Cluster summary</strong>: Node status, Container restarts, Node CPU utilization, Node memory utilization</li><li><strong>Node performance</strong>: Filesystem utilization, Filesystem inodes utilization, Node network total bytes</li><li><strong>Node capacity and health</strong>: Number of ready nodes, Nodes error condition, Running pods per node, Allocatable pods on nodes utilization, Persistent volume count</li><li><strong>Pod utilization and networking</strong>: Pod CPU/memory utilization over pod and node limits, Pod network received/transmitted bytes, Container restarts</li><li><strong>Control plane</strong>: API server requests, REST client requests, API server admission controller duration, ETCD request duration, API server storage objects</li></ul> |
+| **Namespaces** | <ul><li><strong>Namespace overview</strong>: Number of running pods, Pod CPU utilization, Pod memory utilization, Pod network bytes</li><li><strong>Pod limit and network indicators</strong>: Number of pods, Pod CPU utilization over pod limit, Pod memory utilization over pod limit, Network bytes</li></ul> |
+| **Nodes** | <ul><li><strong>Node overview</strong>: Node status, Pods per node, CPU utilization, Memory utilization</li><li><strong>Resource utilization</strong>: Disk utilization, Network utilization</li><li><strong>Node conditions and capacity</strong>: Number of running pods, Number of containers, Node status conditions (disk pressure, memory pressure, ready, PID pressure), Pods capacity, Allocatable pods</li></ul> |
+| **Pods** | <ul><li><strong>Pod overview</strong>: Number of containers, Number of running containers, Pod CPU utilization, Pod memory utilization</li><li><strong>Pod performance</strong>: Pod CPU/memory utilization over pod limit, Network RX, Network TX</li><li><strong>Pod state</strong>: Number of container restarts, Pod container status running, Pod container status terminated, Pod container status waiting, Pod container status waiting reason crashed</li></ul> |
+| **Workloads** | <ul><li><strong>Workload overview</strong>: Number of containers, Number of running containers, Pod CPU utilization, Pod memory utilization</li><li><strong>Workload performance</strong>: Pod CPU/memory utilization over pod limit, Network RX, Network TX</li><li><strong>Workload state</strong>: Status ready, Status scheduled, Status unknown</li></ul> |
+| **Containers** | <ul><li><strong>Container overview</strong>: CPU utilization Top, Memory utilization Top, Pod container status waiting, Page faults</li><li><strong>Container performance</strong>: CPU utilization over container limit, Memory utilization over container limit, Filesystem usage</li><li><strong>Container state</strong>: Containers running, Containers terminated, Containers waiting, Containers waiting because of crash</li></ul> |
+| **Services** | <ul><li><strong>Service overview</strong>: Number of running pods, Number of container restarts, Pod CPU utilization, Pod memory utilization</li><li><strong>Service traffic and limits</strong>: Network received bytes, Network transmitted bytes, Pod CPU utilization over pod limit, Pod memory utilization over pod limit, Number of pods</li></ul> |
+
+### CloudWatch Dashboards for SIMPHERA
+
+The dashboard definitions are stored as templates in [templates/cloudwatch_dashboards](./templates/cloudwatch_dashboards).
+
+The following dashboards are available for SIMPHERA observability:
+
+| Dashboard | Widgets shown |
+| --------- | ------------- |
+| Jobs ([jobs.json](./templates/cloudwatch_dashboards/jobs.json)) | Agent Events Queue Count (Aborted, Aborting, Blocked, Deleting, Error, Executed, None, Pending, Processing), Total Agents, Agents by Agent Pool, Min Agent Count (by agent pool), Agent States (Total, Processing, Idle), Max Agent Count (by agent pool), Job States (raw logs), Jobscheduler Agent Events Queue Count, ScbT Job Events Queue Count, DRT Job Events Queue Count, Total Jobs, ScbT Job Events Queue, DRT Job Events Queue |
+| License Usage ([license_usage.json](./templates/cloudwatch_dashboards/license_usage.json)) | Number of Licenses in Use, Max Used Licenses |
+| Quicksearch Logs ([quicksearch_logs.json](./templates/cloudwatch_dashboards/quicksearch_logs.json)) | Interactive log search panel for executoragent pod logs with pod-name and free-text keyword filters |
+| Kubernetes Events ([kubernetes-events.json](./templates/cloudwatch_dashboards/kubernetes-events.json)) | Log search panel for Kubernetes events from the Container Insights events log group, filtered by keyword and namespace |
+
+Dashboard names follow the pattern `<infrastructure_name>-<dashboard>`, for example `simphera-infra-jobs`.
+
+### AWS Cloudwatch monitoring solution cost
+
+AWS Cloudwatch detailed breakdown and pricing can be found at links:
+- [Cloudwatch pricing](https://aws.amazon.com/cloudwatch/pricing/)
+- [Analyzing, optimizing, and reducing CloudWatch costs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_billing.html)
+
+Cost components by usage type:
+
+![alt text](AWSMonitoringCost.jpg)
+
+Cost estimation:
+
+| Type | Cost Summary | Additional |
+| --- | --- | --- |
+| Logs | Application logs \+ Promethus logs = $13 \+ cost generated by executoragents | Offset $13 per month \+ \[Executor logs\] $28 \(DEBUG\) or $10 \(INFO\)  per processing agent \+ \[Executor metrics\] 25 per agent running \(processing or idle\) |
+| Metrics | ~50$ per month \(for setups and usage similar to PROD\) | Offset $50 per month \+ $4 per Agent per month |
+| Dashboards | 12$ \(4\*3$\) |  |
+| Vended Logs | ~20$ per month  |  |
+| Data Scanned | $0\.0063 per GB |  |
+
+## List of tools with versions needed for dSPACE cloud products reference architecture deployment
+
+| Tool name | Version |
+| -- | -- |
+| AWS CLI | >=2.10.0 |
+| Helm | >=3.8.0 |
+| Terraform | >=1.9.0 |
+| kubectl | >=1.27.0 |
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
