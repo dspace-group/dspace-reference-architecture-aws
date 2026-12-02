@@ -12,12 +12,6 @@ Each deployment of this Terraform configuration creates one infrastructure, iden
 
 ## Architecture
 
-The following figure shows the main resources of the architecture:
-![Cloud Products Reference Architecture for AWS](AWSReferenceArchitecture.svg)
-
-The following figure shows the main resources used for the SIMPHERA product:
-![SIMPHERA Reference Architecture for AWS](AWSSimpheraReferenceArchitecture.svg)
-
 The following figure shows the main resources used for Data management:
 ![Data management Reference Architecture for AWS](AWSDataManagementReferenceArchitecture.svg)
 
@@ -97,8 +91,6 @@ Terraform uses _variables_ to make the specification configurable. The concrete 
 Terraform has the concept of a _state_. On the one hand side there are the resource specifications in the `.tf` files. On the other hand there are the resources in the cloud infrastructure that are created based on these files. Terraform needs to store _mapping information_ which element of the specification belongs to which resource in the cloud infrastructure. This mapping is called the _state_. In general you could store the state on your local hard drive. But that is not a good idea because in that case nobody else could change some settings and apply these changes. Therefore the state itself should be stored in the cloud.
 
 ### Request service quota for gpu computing instances
-
-If you want to run [AURELION](https://www.dspace.com/en/pub/home/products/sw/experimentandvisualization/aurelion_sensor-realistic_sim.cfm) with your SIMPHERA solution or any other workload that requires gpus such as annotation tasks in Data management, you need to add gpu instances to your cluster.
 
 In case you want to add a gpu node pool to your AWS infrastructure, you might have to increase the [quota](https://docs.aws.amazon.com/servicequotas/latest/userguide/intro.html) for the gpu instance type you have selected. Per default, the Cloud Products Reference Architecture for AWS uses g5.2xlarge instances. The quota [_Running On-Demand G and VT instances_](https://console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-DB2E81BA) sets the maximum number of vCPUs assigned to the Running On-Demand G and VT instances for a specific AWS region. Every g5.2xlarge instance has 8 vCPUs, which is why the quota has to be at least 8 for the AWS region where you want to deploy the instances.
 
