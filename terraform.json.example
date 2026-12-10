@@ -1,3 +1,4 @@
+<!-- BEGIN_TF_DOCS -->
 {
   "additionalNodePools": [],
   "aws_load_balancer_controller_config": {
@@ -92,6 +93,7 @@
   "map_accounts": [],
   "map_roles": [],
   "map_users": [],
+  "node_monitoring_config": {},
   "private_subnet_ids": [],
   "public_subnet_ids": [],
   "rtMaps_link": "http://dl.intempora.com/RTMaps4/rtmaps_4.9.0_ubuntu1804_x86_64_release.tar.bz2",
@@ -157,3 +159,4 @@
     ]
   }
 }
+<!-- END_TF_DOCS -->

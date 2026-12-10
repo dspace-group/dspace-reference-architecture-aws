@@ -1,3 +1,4 @@
+<!-- BEGIN_TF_DOCS -->
 
 # Additional EKS managed node pools. All additional node pools use the cluster private subnets.
 additionalNodePools = []
@@ -211,6 +212,10 @@ map_roles = []
 # Additional IAM users to add to the aws-auth ConfigMap
 map_users = []
 
+# Configures email alerts for selected EKS node groups.
+# monitored_node_groups contains logical node group names without AWS-generated suffixes.
+node_monitoring_config = {}
+
 # List of IDs for the private subnets.
 private_subnet_ids = []
 
@@ -311,3 +316,4 @@ windows_execution_node = {
     "m7a.4xlarge"
   ]
 }
+<!-- END_TF_DOCS -->

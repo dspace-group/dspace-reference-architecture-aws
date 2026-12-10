@@ -507,6 +507,59 @@ variable "cloudwatch_retention" {
   default     = 7
 }
 
+variable "node_monitoring_config" {
+  type = object({
+    enable                 = optional(bool, false)
+    notification_emails    = optional(list(string), [])
+    monitored_node_groups  = optional(list(string), [])
+    node_count_threshold   = optional(number, 3)
+    node_uptime_hours      = optional(number, 3)
+    check_interval_minutes = optional(number, 15)
+  })
+  description = "Configures email alerts for selected EKS node groups. monitored_node_groups contains logical node group names without AWS-generated suffixes."
+  default     = {}
+
+  validation {
+    condition     = !var.node_monitoring_config.enable || length(var.node_monitoring_config.notification_emails) > 0
+    error_message = "At least one notification email must be provided when EKS node monitoring is enabled."
+  }
+
+  validation {
+    condition = alltrue([
+      for email in var.node_monitoring_config.notification_emails :
+      can(regex("^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$", email))
+    ])
+    error_message = "Each node monitoring notification email must be a valid email address."
+  }
+
+  validation {
+    condition = (
+      !var.node_monitoring_config.enable ||
+      length(var.node_monitoring_config.monitored_node_groups) > 0
+    )
+    error_message = "At least one logical node group name must be provided when EKS node monitoring is enabled."
+  }
+
+  validation {
+    condition = (
+      length(distinct(var.node_monitoring_config.monitored_node_groups)) ==
+      length(var.node_monitoring_config.monitored_node_groups)
+    )
+    error_message = "Each monitored node group name must be unique."
+  }
+
+  validation {
+    condition = (
+      var.node_monitoring_config.node_count_threshold >= 0 &&
+      floor(var.node_monitoring_config.node_count_threshold) == var.node_monitoring_config.node_count_threshold &&
+      var.node_monitoring_config.node_uptime_hours > 0 &&
+      var.node_monitoring_config.check_interval_minutes >= 1 &&
+      floor(var.node_monitoring_config.check_interval_minutes) == var.node_monitoring_config.check_interval_minutes
+    )
+    error_message = "Node count threshold must be a non-negative integer, node uptime must be positive, and check interval must be a positive whole number of minutes."
+  }
+}
+
 variable "cloudwatch_observability_config" {
   type = object({
     enable           = bool
