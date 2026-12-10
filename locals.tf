@@ -142,11 +142,18 @@ locals {
       ]
     }
   }
+  additional_node_pools = {
+    for node_pool in var.additionalNodePools :
+    node_pool.node_group_name => merge(node_pool, {
+      subnet_ids = local.private_subnets
+    })
+  }
   node_pools = merge(
     local.default_node_pools,
     var.gpuNodePool ? local.gpu_node_pool : {},
     var.ivsGpuNodePool ? local.ivsgpu_node_pool : {},
-    var.windows_execution_node.enable ? local.ivs_windows_node_pool : {}
+    var.windows_execution_node.enable ? local.ivs_windows_node_pool : {},
+    local.additional_node_pools
   )
   ivs_node_groups_roles = merge(
     {

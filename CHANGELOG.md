@@ -4,6 +4,7 @@
 - Add optional S3 mounts for SIMPHERA pods
 - Add service account with S3 access for executoragentlinuxsubjob
 - Add S3 CORS rules option
+- Add option to add custom EKS nodepools
 
 ## v0.13.6
 
