@@ -64,6 +64,69 @@ variable "linuxExecutionNodeDiskSize" {
   default     = 200
 }
 
+variable "additionalNodePools" {
+  type = list(object({
+    node_group_name   = string
+    instance_types    = list(string)
+    capacity_type     = optional(string, "ON_DEMAND")
+    max_size          = number
+    min_size          = number
+    custom_ami_id     = optional(string, "")
+    ami_type          = optional(string, "AL2023_x86_64_STANDARD")
+    block_device_name = optional(string, "/dev/xvdb")
+    volume_size       = number
+    k8s_labels        = optional(map(string), {})
+    k8s_taints = optional(list(object({
+      key    = string
+      value  = string
+      effect = string
+    })), [])
+  }))
+  description = "Additional EKS managed node pools. All additional node pools use the cluster private subnets."
+  default     = []
+
+  validation {
+    condition     = length(distinct([for node_pool in var.additionalNodePools : node_pool.node_group_name])) == length(var.additionalNodePools)
+    error_message = "Each additional node pool must have a unique node_group_name."
+  }
+
+  validation {
+    condition = alltrue([
+      for node_pool in var.additionalNodePools :
+      can(regex("^[0-9A-Za-z][0-9A-Za-z_-]*$", node_pool.node_group_name)) &&
+      !contains(["default", "execnodes", "gpuivsnodes", "winexecnodes"], node_pool.node_group_name) &&
+      !startswith(node_pool.node_group_name, "gpuexecnodes-")
+    ])
+    error_message = "Additional node pool names must use letters, numbers, underscores, or hyphens and must not conflict with built-in node pool names."
+  }
+
+  validation {
+    condition = alltrue([
+      for node_pool in var.additionalNodePools :
+      length(node_pool.instance_types) > 0 &&
+      node_pool.min_size >= 0 &&
+      node_pool.max_size >= node_pool.min_size &&
+      node_pool.volume_size > 0
+    ])
+    error_message = "Each additional node pool must provide at least one instance type, non-negative min_size, max_size greater than or equal to min_size, and a positive volume_size."
+  }
+
+  validation {
+    condition     = alltrue([for node_pool in var.additionalNodePools : contains(["ON_DEMAND", "SPOT"], node_pool.capacity_type)])
+    error_message = "Each additional node pool capacity_type must be either ON_DEMAND or SPOT."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for node_pool in var.additionalNodePools : [
+        for taint in node_pool.k8s_taints :
+        contains(["NO_EXECUTE", "NO_SCHEDULE", "PREFER_NO_SCHEDULE"], taint.effect)
+      ]
+    ]))
+    error_message = "Each additional node pool taint effect must be NO_EXECUTE, NO_SCHEDULE, or PREFER_NO_SCHEDULE."
+  }
+}
+
 variable "gpuNodePool" {
   type        = bool
   description = "Specifies whether an additional node pool for gpu job execution is added to the kubernetes cluster"
@@ -442,6 +505,59 @@ variable "cloudwatch_retention" {
   type        = number
   description = "Global cloudwatch retention period for the EKS, VPC, SSM, and PostgreSQL logs."
   default     = 7
+}
+
+variable "node_monitoring_config" {
+  type = object({
+    enable                 = optional(bool, false)
+    notification_emails    = optional(list(string), [])
+    monitored_node_groups  = optional(list(string), [])
+    node_count_threshold   = optional(number, 3)
+    node_uptime_hours      = optional(number, 3)
+    check_interval_minutes = optional(number, 15)
+  })
+  description = "Configures email alerts for selected EKS node groups. monitored_node_groups contains logical node group names without AWS-generated suffixes."
+  default     = {}
+
+  validation {
+    condition     = !var.node_monitoring_config.enable || length(var.node_monitoring_config.notification_emails) > 0
+    error_message = "At least one notification email must be provided when EKS node monitoring is enabled."
+  }
+
+  validation {
+    condition = alltrue([
+      for email in var.node_monitoring_config.notification_emails :
+      can(regex("^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$", email))
+    ])
+    error_message = "Each node monitoring notification email must be a valid email address."
+  }
+
+  validation {
+    condition = (
+      !var.node_monitoring_config.enable ||
+      length(var.node_monitoring_config.monitored_node_groups) > 0
+    )
+    error_message = "At least one logical node group name must be provided when EKS node monitoring is enabled."
+  }
+
+  validation {
+    condition = (
+      length(distinct(var.node_monitoring_config.monitored_node_groups)) ==
+      length(var.node_monitoring_config.monitored_node_groups)
+    )
+    error_message = "Each monitored node group name must be unique."
+  }
+
+  validation {
+    condition = (
+      var.node_monitoring_config.node_count_threshold >= 0 &&
+      floor(var.node_monitoring_config.node_count_threshold) == var.node_monitoring_config.node_count_threshold &&
+      var.node_monitoring_config.node_uptime_hours > 0 &&
+      var.node_monitoring_config.check_interval_minutes >= 1 &&
+      floor(var.node_monitoring_config.check_interval_minutes) == var.node_monitoring_config.check_interval_minutes
+    )
+    error_message = "Node count threshold must be a non-negative integer, node uptime must be positive, and check interval must be a positive whole number of minutes."
+  }
 }
 
 variable "cloudwatch_observability_config" {

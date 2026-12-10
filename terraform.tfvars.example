@@ -1,4 +1,7 @@
 
+# Additional EKS managed node pools. All additional node pools use the cluster private subnets.
+additionalNodePools = []
+
 # Input configuration for load_balancer_controller deployed with helm release.
 # By setting key 'enable' to 'true', load_balancer_controller release will be deployed.
 # 'helm_repository' is an URL for the repository of load_balancer_controller helm chart, where 'helm_version' is its respective version of a chart.
@@ -207,6 +210,10 @@ map_roles = []
 
 # Additional IAM users to add to the aws-auth ConfigMap
 map_users = []
+
+# Configures email alerts for selected EKS node groups.
+# monitored_node_groups contains logical node group names without AWS-generated suffixes.
+node_monitoring_config = {}
 
 # List of IDs for the private subnets.
 private_subnet_ids = []
