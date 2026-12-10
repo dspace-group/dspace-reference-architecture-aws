@@ -1,4 +1,3 @@
-<!-- BEGIN_TF_DOCS -->
 {
   "additionalNodePools": [],
   "aws_load_balancer_controller_config": {
@@ -158,4 +157,3 @@
     ]
   }
 }
-<!-- END_TF_DOCS -->
