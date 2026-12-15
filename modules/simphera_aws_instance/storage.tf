@@ -35,8 +35,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "bucket_lifecycle_configuration
         prefix = rule.value.path
       }
       expiration {
-        days                         = rule.value.expiration_days
-        expired_object_delete_marker = true
+        days = rule.value.expiration_days
       }
       noncurrent_version_expiration {
         noncurrent_days = rule.value.expiration_days

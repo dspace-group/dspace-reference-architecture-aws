@@ -1,3 +1,7 @@
+## v0.13.8
+
+- Fix conflicting expiration settings in SIMPHERA S3 bucket lifecycle rules
+
 ## v0.13.7
 
 - Add schedule to SIMPHERA backup-plan rule
