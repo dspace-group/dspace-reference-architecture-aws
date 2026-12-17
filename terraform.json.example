@@ -1,4 +1,5 @@
 {
+  "additionalNodePools": [],
   "aws_load_balancer_controller_config": {
     "enable": false
   },

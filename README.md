@@ -30,6 +30,32 @@ The cluster contains auto scaling groups:
 | group used by IVS jobs that require GPU for the execution. | <ul><li>`nvidia.com/gpu; effect: NoSchedule`</li></ul> | <ul><li>`kubernetes.io/os: linux`</li><li>`product: ivs`</li><li>`gpu-driver: '__DRIVER_VERSION__'`</li></ul> |
 | group used by IVS jobs that require Windows operating system for the execution. | <ul><li>`purpose:execution; effect: NoSchedule`</li></ul> | <ul><li>`kubernetes.io/os: windows`</li><li>`product: ivs`</li></ul> |
 
+Additional EKS managed node pools can be configured as a list through `additionalNodePools`. The node pool name, instance types, scaling limits, and volume size are required. Other settings are optional. All additional node pools use the cluster's private subnets.
+
+```hcl
+additionalNodePools = [
+  {
+    node_group_name = "spot_nodepool"
+    instance_types  = ["m5a.4xlarge"]
+    capacity_type   = "SPOT"
+    min_size        = 0
+    max_size        = 5
+    volume_size     = 200
+    k8s_labels = {
+      purpose = "execution"
+      product = "ivs"
+    }
+    k8s_taints = [
+      {
+        key    = "purpose"
+        value  = "execution"
+        effect = "NO_SCHEDULE"
+      }
+    ]
+  }
+]
+```
+
 The data for SIMPHERA projects is stored in a Amazon RDS PostgreSQL instance.
 Keycloak stores SIMPHERA users in a separate Amazon RDS PostgreSQL instance.
 If your IVS installation has Similarity Search feature enabled, embedding tags can be stored in Amazon OpenSearch Service domain.
@@ -761,6 +787,7 @@ Cost estimation:
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
+| <a name="input_additionalNodePools"></a> [additionalNodePools](#input\_additionalNodePools) | Additional EKS managed node pools. All additional node pools use the cluster private subnets. | <pre>list(object({<br>    node_group_name   = string<br>    instance_types    = list(string)<br>    capacity_type     = optional(string, "ON_DEMAND")<br>    max_size          = number<br>    min_size          = number<br>    custom_ami_id     = optional(string, "")<br>    ami_type          = optional(string, "AL2023_x86_64_STANDARD")<br>    block_device_name = optional(string, "/dev/xvdb")<br>    volume_size       = number<br>    k8s_labels        = optional(map(string), {})<br>    k8s_taints = optional(list(object({<br>      key    = string<br>      value  = string<br>      effect = string<br>    })), [])<br>  }))</pre> | `[]` | no |
 | <a name="input_aws_load_balancer_controller_config"></a> [aws\_load\_balancer\_controller\_config](#input\_aws\_load\_balancer\_controller\_config) | Input configuration for load\_balancer\_controller deployed with helm release. By setting key 'enable' to 'true', load\_balancer\_controller release will be deployed. 'helm\_repository' is an URL for the repository of load\_balancer\_controller helm chart, where 'helm\_version' is its respective version of a chart. 'chart\_values' is used for changing default values.yaml of a load\_balancer\_controller chart. | <pre>object({<br>    enable          = optional(bool, false)<br>    helm_repository = optional(string, "https://aws.github.io/eks-charts")<br>    helm_version    = optional(string, "1.4.5")<br>    chart_values = optional(string, <<-YAML<br><br>    YAML<br>    )<br>  })</pre> | <pre>{<br>  "enable": false<br>}</pre> | no |
 | <a name="input_aws_managed_kms"></a> [aws\_managed\_kms](#input\_aws\_managed\_kms) | Flag for using AWS managed KMS keys instead of customer managed KMS keys for EKS resources, cloudwatch log groups and S3 bucket logs. | `bool` | `false` | no |
 | <a name="input_cloudwatch_observability_config"></a> [cloudwatch\_observability\_config](#input\_cloudwatch\_observability\_config) | Input configuration for AWS EKS add-on amazon-cloudwatch-observability. By setting key 'enable' to 'true', amazon-cloudwatch-observability add-on is deployed. | <pre>object({<br>    enable           = bool<br>    retention_period = number<br>  })</pre> | <pre>{<br>  "enable": false,<br>  "retention_period": 30<br>}</pre> | no |

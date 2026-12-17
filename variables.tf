@@ -64,6 +64,69 @@ variable "linuxExecutionNodeDiskSize" {
   default     = 200
 }
 
+variable "additionalNodePools" {
+  type = list(object({
+    node_group_name   = string
+    instance_types    = list(string)
+    capacity_type     = optional(string, "ON_DEMAND")
+    max_size          = number
+    min_size          = number
+    custom_ami_id     = optional(string, "")
+    ami_type          = optional(string, "AL2023_x86_64_STANDARD")
+    block_device_name = optional(string, "/dev/xvdb")
+    volume_size       = number
+    k8s_labels        = optional(map(string), {})
+    k8s_taints = optional(list(object({
+      key    = string
+      value  = string
+      effect = string
+    })), [])
+  }))
+  description = "Additional EKS managed node pools. All additional node pools use the cluster private subnets."
+  default     = []
+
+  validation {
+    condition     = length(distinct([for node_pool in var.additionalNodePools : node_pool.node_group_name])) == length(var.additionalNodePools)
+    error_message = "Each additional node pool must have a unique node_group_name."
+  }
+
+  validation {
+    condition = alltrue([
+      for node_pool in var.additionalNodePools :
+      can(regex("^[0-9A-Za-z][0-9A-Za-z_-]*$", node_pool.node_group_name)) &&
+      !contains(["default", "execnodes", "gpuivsnodes", "winexecnodes"], node_pool.node_group_name) &&
+      !startswith(node_pool.node_group_name, "gpuexecnodes-")
+    ])
+    error_message = "Additional node pool names must use letters, numbers, underscores, or hyphens and must not conflict with built-in node pool names."
+  }
+
+  validation {
+    condition = alltrue([
+      for node_pool in var.additionalNodePools :
+      length(node_pool.instance_types) > 0 &&
+      node_pool.min_size >= 0 &&
+      node_pool.max_size >= node_pool.min_size &&
+      node_pool.volume_size > 0
+    ])
+    error_message = "Each additional node pool must provide at least one instance type, non-negative min_size, max_size greater than or equal to min_size, and a positive volume_size."
+  }
+
+  validation {
+    condition     = alltrue([for node_pool in var.additionalNodePools : contains(["ON_DEMAND", "SPOT"], node_pool.capacity_type)])
+    error_message = "Each additional node pool capacity_type must be either ON_DEMAND or SPOT."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for node_pool in var.additionalNodePools : [
+        for taint in node_pool.k8s_taints :
+        contains(["NO_EXECUTE", "NO_SCHEDULE", "PREFER_NO_SCHEDULE"], taint.effect)
+      ]
+    ]))
+    error_message = "Each additional node pool taint effect must be NO_EXECUTE, NO_SCHEDULE, or PREFER_NO_SCHEDULE."
+  }
+}
+
 variable "gpuNodePool" {
   type        = bool
   description = "Specifies whether an additional node pool for gpu job execution is added to the kubernetes cluster"
