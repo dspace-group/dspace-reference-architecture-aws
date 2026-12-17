@@ -108,6 +108,7 @@ variable "node_groups" {
     block_device_name = optional(string, "/dev/xvdb")
     volume_size       = number
     k8s_labels        = optional(map(string), {})
+    tags              = optional(map(string), {})
     k8s_taints = optional(list(object({
       key    = string
       value  = string

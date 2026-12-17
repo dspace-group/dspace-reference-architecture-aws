@@ -15,7 +15,7 @@ module "node_group" {
   k8s_labels                = try(each.value.k8s_labels, {})
   k8s_taints                = try(each.value.k8s_taints, [])
   node_group_context        = local.node_group_context
-  tags                      = var.tags
+  tags                      = merge(var.tags, each.value.tags)
 
   depends_on = [kubernetes_config_map_v1.aws_auth]
 }
